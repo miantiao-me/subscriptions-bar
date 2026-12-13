@@ -6,7 +6,9 @@ shows the nearest renewal (e.g. "⏰ 3天 · 视频会员", or a warning when
 something is due today or overdue). The panel lists every subscription
 sorted by days left, with monthly and yearly totals per currency, and sends
 a local desktop notification 7, 3 and 1 days before each renewal (plus on
-the due day itself).
+the due day itself). After time offline, only the most recent applicable
+reminder is sent per subscription. Tap 编辑 on a personal entry to change
+its details. Changing the renewal date starts a new reminder cycle.
 
 Add a subscription in the panel: name, renewal date, price, currency
 (CNY / USD) and cycle (monthly / yearly / one-off). Tap 续费 on a
