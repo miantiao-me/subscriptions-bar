@@ -1,6 +1,6 @@
 <bar protocol-version="0" version="1.4.0" id="subscriptions" title="订阅提醒 · Subscriptions"
-     category="productivity" description="Subscription and renewal reminders that live entirely on your machine: add a subscription in the panel (name, renewal date, price, currency, monthly / yearly / one-off), see the days left, monthly and yearly totals, and get a local notification 7, 3 and 1 days before each renewal. No network, no account, no key: the data is stored in the dashboard's own local storage and never leaves the device. Ships with clearly marked sample data — one tap clears it and your own list starts empty. Renewing an item moves its date forward one cycle. The panel groups overdue items, renewals due within seven days, and later renewals. Open the row menu to renew or delete a subscription. Export CSV saves the current list as a UTF-8 CSV (with BOM, so Excel opens Chinese correctly) to a location you pick in a save dialog — a one-off export, not a sync. 订阅与续费提醒，数据只保存在本机：面板里直接加（名字、到期日、金额、货币、每月 / 每年 / 一次性），看剩余天数和每月、每年总支出，到期前 7 天、3 天、1 天发本机通知。不联网、不用账号、不用 Key，数据只存在看板自己的存储里，不会上传。自带标明了的示例数据，一键清空就开始记自己的。按已过期、未来 7 天和后续到期分组，从行内菜单续费一个周期或删除订阅；导出 CSV 把当前列表存成带 BOM 的 UTF-8 文件（Excel 打开中文不乱码），位置由保存框选，导一次算一次，不做同步。"
-     license="MIT" refresh="1h" material="solid"
+     category="productivity" description="Subscription and renewal reminders that live entirely on your machine: add a subscription in the panel (name, renewal date, price, currency, monthly / yearly / one-off), see the days left, monthly and yearly totals, and get a local notification 7, 3 and 1 days before each renewal. No network, no account, no key: the data is stored in the dashboard's own local storage and never leaves the device. Ships with clearly marked sample data — one tap clears it and your own list starts empty. Renewing an item moves its date forward one cycle. The panel groups overdue items, renewals due within seven days, and later renewals. Open the row menu to edit, renew or delete a subscription. Export CSV saves the current list as a UTF-8 CSV (with BOM, so Excel opens Chinese correctly) to a location you pick in a save dialog — a one-off export, not a sync. 订阅与续费提醒，数据只保存在本机：面板里直接加（名字、到期日、金额、货币、每月 / 每年 / 一次性），看剩余天数和每月、每年总支出，到期前 7 天、3 天、1 天发本机通知。不联网、不用账号、不用 Key，数据只存在看板自己的存储里，不会上传。自带标明了的示例数据，一键清空就开始记自己的。按已过期、未来 7 天和后续到期分组，从行内菜单编辑、续费一个周期或删除订阅；导出 CSV 把当前列表存成带 BOM 的 UTF-8 文件（Excel 打开中文不乱码），位置由保存框选，导一次算一次，不做同步。"
+     license="MIT" refresh="1h" keep-alive="true" material="solid"
      icon="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSI+PHBhdGggZD0iTTEyIDJhMTAgMTAgMCAxIDAgMTAgMTBBMTAgMTAgMCAwIDAgMTIgMlpNMTIgN3Y1bDMgMyIgc3Ryb2tlPSIjMEU3QzZCIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPjwvc3ZnPg==">
   <docs><![CDATA[Subscriptions · 订阅提醒 — renewal countdowns and spending totals, stored only on this machine.
 
@@ -166,14 +166,14 @@ function notifyDue() {
       const d = daysLeft(it.date);
       if (d === null || d > 7) continue;
       const done = loadStore().notified[it.id] || [];
-      for (const t of REMIND_DAYS) {
-        if (d <= t && !done.includes(t)) {
-          const when = d < 0 ? `已过期 ${-d} 天` : d === 0 ? "今天到期" : `还有 ${d} 天到期`;
-          new Notification("订阅提醒 · " + it.name, {body: `${when}（${it.date}）` + (it.amount ? `，${fmtMoney(it.amount, it.currency)} / ${CYCLE_LABEL[it.cycle] || ""}` : ""), tag: it.id + ":" + t});
-          done.push(t);
-        }
+      // After sleep or a late addition, send just the most relevant reminder.
+      const reached = REMIND_DAYS.filter(t => d <= t);
+      const t = reached[reached.length - 1];
+      if (!done.includes(t)) {
+        const when = d < 0 ? `已过期 ${-d} 天` : d === 0 ? "今天到期" : `还有 ${d} 天到期`;
+        new Notification("订阅提醒 · " + it.name, {body: `${when}（${it.date}）` + (it.amount ? `，${fmtMoney(it.amount, it.currency)} / ${CYCLE_LABEL[it.cycle] || ""}` : ""), tag: it.id + ":" + t});
+        loadStore().notified[it.id] = reached;
       }
-      loadStore().notified[it.id] = done;
     }
     saveStore();
   } catch {}
@@ -182,6 +182,11 @@ function notifyDue() {
 async function scheduled(env) {
   loadStore();
   notifyDue();
+  // Align the hourly fallback with the next local day, including DST changes.
+  const midnight = todayMidnight();
+  midnight.setDate(midnight.getDate() + 1);
+  const delay = midnight.getTime() - Date.now();
+  try { $metrix.schedule(delay < 3600000 ? Math.max(1000, delay) : null); } catch {}
   $metrix.invalidate();
 }
 
@@ -224,24 +229,45 @@ function action(text, onClick, color = "textMuted") {
 // ---- panel form state (module-level; the native controls keep their own
 // editing state, so onChange only records the value, no re-render needed)
 let showForm = false;
+let editing = null;
 let form = {name: "", date: fmtDate(new Date()), amount: "", currency: "CNY", cycle: "monthly"};
 let formError = "";
 let confirmDeleteId = null;
 let confirmClearSamples = false;
 
-function addItem() {
+function editItem(it) {
+  editing = it;
+  form = {...it, amount: it.amount ?? ""};
+  confirmClearSamples = false;
+  formError = "";
+  confirmDeleteId = null;
+  showForm = true;
+  $metrix.invalidate();
+}
+function resetForm() {
+  editing = null;
+  form = {name: "", date: fmtDate(new Date()), amount: "", currency: form.currency, cycle: form.cycle};
+  formError = "";
+}
+function saveItem() {
   const name = String(form.name || "").trim();
   const d = parseDate(form.date);
   if (!name) { formError = "先填个名字"; $metrix.invalidate(); return; }
   if (!d) { formError = "日期写成 2027-01-15 这样"; $metrix.invalidate(); return; }
   const amt = form.amount === "" || form.amount === null ? null : Number(form.amount);
   if (form.amount !== "" && form.amount !== null && !Number.isFinite(amt)) { formError = "金额填数字"; $metrix.invalidate(); return; }
-  loadStore().items.push({id: uid(), name, date: fmtDate(d),
+  const fields = {name, date: fmtDate(d),
     amount: amt === null ? null : Math.round(amt * 100) / 100,
-    currency: form.currency, cycle: form.cycle, sample: false});
+    currency: form.currency, cycle: form.cycle};
+  if (editing) {
+    if (editing.date !== fields.date) delete loadStore().notified[editing.id];
+    Object.assign(editing, fields);
+    showForm = false;
+  } else {
+    loadStore().items.push({id: uid(), ...fields, sample: false});
+  }
   saveStore();
-  form = {name: "", date: fmtDate(new Date()), amount: "", currency: form.currency, cycle: form.cycle};
-  formError = "";
+  resetForm();
   confirmDeleteId = null;
   $metrix.invalidate();
 }
@@ -282,6 +308,7 @@ function rowActions(it) {
       action("确认删除", () => deleteItem(it), "danger"));
   }
   const menu = [];
+  if (!it.sample) menu.push({label: "编辑", onClick: () => { editItem(it); showForm = true; $metrix.invalidate(); }});
   if (it.cycle !== "once") menu.push({label: "续费", onClick: () => renewItem(it)});
   menu.push({label: "删除", danger: true, onClick: () => { confirmDeleteId = it.id; $metrix.invalidate(); }});
   return h("ButtonBase", {label: it.name + "的操作", tooltip: it.cycle === "once" ? "删除" : "续费或删除",
@@ -326,7 +353,11 @@ function schedule(items) {
       section("后续到期", later)));
 }
 function addForm() {
-  return h("Column", {gap: 8},
+  return h("Column", {key: editing?.id || "add", gap: 8},
+    editing ? h("Row", {alignItems: "center", gap: 8},
+      h("Text", {fontSize: 12.5, fontWeight: 600}, "编辑订阅"),
+      h("Spacer", {grow: 1}),
+      action("取消", () => { resetForm(); showForm = false; $metrix.invalidate(); }, "textMuted")) : null,
     h("Row", {gap: 8},
       h("Column", {grow: 1, basis: 0, gap: 4},
         h("Text", {fontSize: 10, textColor: "textMuted"}, "名字"),
@@ -336,22 +367,22 @@ function addForm() {
         h("Text", {fontSize: 10, textColor: "textMuted"}, "到期日"),
         h("DateInput", {value: form.date, onChange: v => { form.date = v; }}))),
     h("Row", {gap: 8},
-      h("Column", {width: 96, gap: 4, shrink: 0},
+      h("Column", {grow: 1, basis: 0, minWidth: 0, gap: 4},
         h("Text", {fontSize: 10, textColor: "textMuted"}, "金额（可空）"),
-        h("TextInput", {value: String(form.amount ?? ""), placeholder: "例如 30",
+        h("TextInput", {fillWidth: true, value: String(form.amount ?? ""), placeholder: "例如 30",
           onChange: v => { form.amount = v; }})),
-      h("Column", {width: 80, gap: 4, shrink: 0},
+      h("Column", {width: 140, gap: 4, shrink: 0},
         h("Text", {fontSize: 10, textColor: "textMuted"}, "货币"),
         h("Select", {options: ["CNY", "USD"], value: form.currency,
           onChange: v => { form.currency = v; }})),
-      h("Column", {grow: 1, basis: 0, gap: 4},
+      h("Column", {width: 140, gap: 4, shrink: 0},
         h("Text", {fontSize: 10, textColor: "textMuted"}, "周期"),
         h("Select", {items: [{label: "每月", value: "monthly"}, {label: "每年", value: "yearly"}, {label: "一次性", value: "once"}],
           value: form.cycle, onChange: v => { form.cycle = v; }}))),
     formError ? h("Text", {fontSize: 11, textColor: "danger"}, formError) : null,
     h("Row", {gap: 8, alignItems: "center"},
-      primary("添加", addItem),
-      h("Text", {fontSize: 10, textColor: "textMuted"}, "添加后可继续录入下一项。")));
+      primary(editing ? "保存" : "添加", saveItem),
+      h("Text", {fontSize: 10, textColor: "textMuted"}, editing ? "修改到期日会开启新一轮提醒。" : "添加后可继续录入下一项。")));
 }
 function render(env) {
   loadStore();
@@ -374,10 +405,10 @@ function render(env) {
     },
     panel: h("Column", {preferredWidth: 396, gap: 10, padding: 12, fillWidth: true},
       h("Row", {alignItems: "center", gap: 6},
-        h("Text", {fontSize: 15, fontWeight: 600}, showForm ? "添加订阅" : "订阅提醒"),
+        h("Text", {fontSize: 15, fontWeight: 600}, editing ? "编辑订阅" : showForm ? "添加订阅" : "订阅提醒"),
         !showForm && items.length > 0 ? h("Text", {fontSize: 12, textColor: "textMuted"}, items.length + " 项") : null,
         h("Spacer", {grow: 1}),
-        showForm ? action("收起", () => { showForm = false; $metrix.invalidate(); })
+        showForm ? action("收起", () => { resetForm(); showForm = false; $metrix.invalidate(); })
           : primary("+ 添加订阅", () => { showForm = true; $metrix.invalidate(); })),
       showForm ? addForm() : items.length ? spending() : null,
       items.length ? schedule(items)
